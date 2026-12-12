@@ -44,6 +44,25 @@ class UserModelTests(MediaTempTestCase):
         self.assertNotEqual(user.password, "StrongPass123!")
         self.assertTrue(user.check_password("StrongPass123!"))
 
+    def test_avatar_letter_fits_inside_image_for_wide_glyphs(self):
+        """Широкие буквы не выходят за границы аватара."""
+        from PIL import Image
+
+        from team_finder.constants import AVATAR_SIZE
+        from users.services import _fit_font, generate_default_avatar
+
+        for letter in "ЩWЁАМU":
+            font = _fit_font(letter, AVATAR_SIZE)
+            bbox = font.getbbox(letter)
+            width = bbox[2] - bbox[0]
+            height = bbox[3] - bbox[1]
+            self.assertLessEqual(width, AVATAR_SIZE, f"буква {letter} шире картинки")
+            self.assertLessEqual(height, AVATAR_SIZE, f"буква {letter} выше картинки")
+
+        avatar = generate_default_avatar("Щука")
+        image = Image.open(avatar)
+        self.assertEqual(image.size, (AVATAR_SIZE, AVATAR_SIZE))
+
     def test_phone_is_normalized_to_plus_seven(self):
         user = User.objects.create_user(
             email="phone@example.com",
@@ -144,7 +163,7 @@ class AuthTests(MediaTempTestCase):
             surname="Пользователь",
         )
         self.client.force_login(other)
-        response = self.client.get(reverse("users:edit", args=[self.user.pk]))
+        response = self.client.get(reverse("users:edit", kwargs={"user_id": self.user.pk}))
         self.assertEqual(response.status_code, 403)
 
     def test_owner_edits_profile_and_phone_is_normalized(self):
@@ -159,7 +178,7 @@ class AuthTests(MediaTempTestCase):
                 "github_url": "https://github.com/viewer",
             },
         )
-        self.assertRedirects(response, reverse("users:detail", args=[self.user.pk]))
+        self.assertRedirects(response, reverse("users:detail", kwargs={"user_id": self.user.pk}))
         self.user.refresh_from_db()
         self.assertEqual(self.user.phone, "+79990000002")
         self.assertEqual(self.user.github_url, "https://github.com/viewer")
@@ -214,7 +233,7 @@ class AuthTests(MediaTempTestCase):
                 "new_password2": "NewStrongPass123!",
             },
         )
-        self.assertRedirects(response, reverse("users:detail", args=[self.user.pk]))
+        self.assertRedirects(response, reverse("users:detail", kwargs={"user_id": self.user.pk}))
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password("NewStrongPass123!"))
 
@@ -350,7 +369,7 @@ class UserDetailViewTests(MediaTempTestCase):
             surname="Другой",
         )
         self.client.force_login(viewer)
-        response = self.client.get(reverse("users:detail", args=[owner.pk]))
+        response = self.client.get(reverse("users:detail", kwargs={"user_id": owner.pk}))
         self.assertEqual(response.status_code, 200)
         # В шаблоне `user` — владелец профиля, а не текущий пользователь.
         self.assertEqual(response.context["user"], owner)

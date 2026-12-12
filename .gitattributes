@@ -1,3 +1,11 @@
+# Единые переводы строк на всех ОС.
+#
+# Зачем: Git для Windows по умолчанию (core.autocrlf=true) отдаёт файлы
+# с CRLF. Для entrypoint.sh это критично: внутри Linux-контейнера CRLF
+# даёт ошибку "exec format error". Здесь принудительно LF.
+#
+# Для ревьюера на Linux/Mac файл ничего не меняет.
+
 * text=auto
 
 *.py    text eol=lf
@@ -15,6 +23,7 @@ Dockerfile      text eol=lf
 .gitignore      text eol=lf
 .env_example    text eol=lf
 
+# Бинарные — не трогаем.
 *.png   binary
 *.jpg   binary
 *.otf   binary

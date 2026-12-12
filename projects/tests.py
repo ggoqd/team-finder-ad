@@ -61,7 +61,7 @@ class ProjectListTests(ProjectTestCase):
             Project.objects.create(name=f"Проект {index}", owner=self.owner)
         response = self.client.get(reverse("projects:list"))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["projects"]), 12)
+        self.assertEqual(len(response.context["page_obj"]), 12)
         self.assertTrue(response.context["is_paginated"])
 
     def test_soft_pagination_does_not_404(self):
@@ -73,6 +73,26 @@ class ProjectListTests(ProjectTestCase):
         self.assertContains(response, "Тестовый проект")
         self.assertContains(response, "Владелец")
         self.assertContains(response, "Открыт")
+
+    def test_list_has_no_n_plus_one_queries(self):
+        """Число запросов не растёт с количеством карточек."""
+        authors = []
+        for index in range(5):
+            author = User.objects.create_user(
+                email=f"author{index}@example.com",
+                password="StrongPass123!",
+                name=f"Автор{index}",
+                surname="Тестов",
+            )
+            authors.append(author)
+            project = Project.objects.create(name=f"Проект {index}", owner=author)
+            project.participants.add(author, self.other)
+
+        with self.assertNumQueries(3):
+            response = self.client.get(reverse("projects:list"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Проект 4")
 
 
 class FavoriteTests(ProjectTestCase):
@@ -111,7 +131,21 @@ class FavoriteTests(ProjectTestCase):
         self.assertEqual(list(response.context["projects"]), [self.project])
 
         response = self.client.get(reverse("projects:list"))
-        self.assertEqual(response.context["projects"][0], self.project)
+        self.assertEqual(next(iter(response.context["page_obj"])), self.project)
+        self.assertContains(response, 'data-fav="true"')
+
+    def test_list_query_count_does_not_grow_with_favorite_checks(self):
+        """Проверка избранного в карточке не даёт запрос на каждую строку."""
+        self.client.force_login(self.other)
+        self.other.favorites.add(self.project)
+
+        for index in range(6):
+            extra = Project.objects.create(name=f"Ещё {index}", owner=self.owner)
+            extra.participants.add(self.owner)
+
+        with self.assertNumQueries(7):
+            response = self.client.get(reverse("projects:list"))
+
         self.assertContains(response, 'data-fav="true"')
 
     def test_favorites_page_requires_csrf_cookie_for_ajax(self):

@@ -1,35 +1,34 @@
-"""Формы приложения users.
-
-Поля регистрации соответствуют шаблону `templates_var1/users/register.html`:
-`name`, `surname`, `email`, `password` — одно поле пароля.
-"""
+"""Формы приложения users."""
 
 from __future__ import annotations
 
 from django import forms
 from django.contrib.auth import password_validation
+from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 from django.core.exceptions import ValidationError
+
+from team_finder.constants import (
+    GITHUB_URL_MAX_LENGTH,
+    PASSWORD_MIN_LENGTH,
+    PHONE_FORM_MAX_LENGTH,
+)
 
 from .models import User
 from .validators import normalize_phone, validate_github_url
 
 
 class RegistrationForm(forms.ModelForm):
+    """Регистрация: одно поле пароля, как в шаблоне."""
+
     password = forms.CharField(
-        label="Пароль",
         strip=False,
         widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
-        help_text="Минимум 8 символов.",
+        help_text=f"Минимум {PASSWORD_MIN_LENGTH} символов.",
     )
 
     class Meta:
         model = User
         fields = ("name", "surname", "email")
-        labels = {
-            "name": "Имя",
-            "surname": "Фамилия",
-            "email": "Email",
-        }
 
     def clean_email(self) -> str:
         email = self.cleaned_data["email"].strip().lower()
@@ -52,12 +51,12 @@ class RegistrationForm(forms.ModelForm):
 
 
 class LoginForm(forms.Form):
+    """Вход по email."""
+
     email = forms.EmailField(
-        label="Email",
         widget=forms.EmailInput(attrs={"autocomplete": "username"}),
     )
     password = forms.CharField(
-        label="Пароль",
         strip=False,
         widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}),
     )
@@ -67,22 +66,14 @@ class LoginForm(forms.Form):
 
 
 class ProfileEditForm(forms.ModelForm):
-    """Редактирование профиля: все поля из шаблона edit_profile.html."""
+    """Редактирование профиля."""
 
-    # max_length выше 12, чтобы можно было ввести номер с пробелами/дефисами:
-    # нормализация до +7XXXXXXXXXX выполняется в clean_phone().
-    phone = forms.CharField(label="Телефон", max_length=32)
-    github_url = forms.URLField(label="Ссылка на GitHub", required=False, max_length=200)
+    phone = forms.CharField(max_length=PHONE_FORM_MAX_LENGTH)
+    github_url = forms.URLField(required=False, max_length=GITHUB_URL_MAX_LENGTH)
 
     class Meta:
         model = User
         fields = ("name", "surname", "avatar", "about", "phone", "github_url")
-        labels = {
-            "name": "Имя",
-            "surname": "Фамилия",
-            "avatar": "Аватар",
-            "about": "О себе",
-        }
         widgets = {
             "about": forms.Textarea(attrs={"rows": 4}),
         }
@@ -106,18 +97,16 @@ class ProfileEditForm(forms.ModelForm):
 
 
 class ChangePasswordForm(forms.Form):
+    """Смена пароля."""
+
     old_password = forms.CharField(
-        label="Текущий пароль",
-        strip=False,
         widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}),
     )
     new_password1 = forms.CharField(
-        label="Новый пароль",
         strip=False,
         widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
     )
     new_password2 = forms.CharField(
-        label="Подтверждение нового пароля",
         strip=False,
         widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
     )
@@ -145,3 +134,19 @@ class ChangePasswordForm(forms.Form):
         self.user.set_password(self.cleaned_data["new_password1"])
         self.user.save(update_fields=["password"])
         return self.user
+
+
+class TeamFinderUserCreationForm(UserCreationForm):
+    """Форма создания пользователя в админке."""
+
+    class Meta(UserCreationForm.Meta):
+        model = User
+        fields = ("email", "name", "surname", "phone")
+
+
+class TeamFinderUserChangeForm(UserChangeForm):
+    """Форма редактирования пользователя в админке."""
+
+    class Meta(UserChangeForm.Meta):
+        model = User
+        fields = "__all__"

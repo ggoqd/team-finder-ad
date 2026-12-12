@@ -1,14 +1,15 @@
-"""Модель проекта TeamFinder.
-
-Поля и их имена строго соответствуют заданию — на них опираются шаблоны:
-``name``, ``description``, ``owner``, ``created_at``, ``github_url``,
-``status`` (``open``/``closed``), ``participants``.
-"""
+"""Модель проекта."""
 
 from __future__ import annotations
 
 from django.conf import settings
 from django.db import models
+
+from team_finder.constants import (
+    GITHUB_URL_MAX_LENGTH,
+    PROJECT_NAME_MAX_LENGTH,
+    PROJECT_STATUS_MAX_LENGTH,
+)
 
 
 class Project(models.Model):
@@ -16,7 +17,7 @@ class Project(models.Model):
         OPEN = "open", "Открыт"
         CLOSED = "closed", "Закрыт"
 
-    name = models.CharField("Название", max_length=200)
+    name = models.CharField("Название", max_length=PROJECT_NAME_MAX_LENGTH)
     description = models.TextField("Описание", blank=True)
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -25,10 +26,14 @@ class Project(models.Model):
         on_delete=models.CASCADE,
     )
     created_at = models.DateTimeField("Дата публикации", auto_now_add=True)
-    github_url = models.URLField("Ссылка на GitHub", max_length=200, blank=True)
+    github_url = models.URLField(
+        "Ссылка на GitHub",
+        max_length=GITHUB_URL_MAX_LENGTH,
+        blank=True,
+    )
     status = models.CharField(
         "Статус",
-        max_length=6,
+        max_length=PROJECT_STATUS_MAX_LENGTH,
         choices=Status.choices,
         default=Status.OPEN,
     )

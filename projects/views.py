@@ -1,82 +1,99 @@
-"""Вьюхи приложения projects.
-
-Контракты фронтенда (templates_var1 + static/js/projects.js):
-
-* ``toggle-favorite``  → ``{"status": "ok", "favorited": bool}``
-* ``toggle-participate`` → ``{"status": "ok", "participant": bool}``
-* ``complete`` → ``{"status": "ok", "project_status": "closed"}``
-* списки рендерят ``page_obj`` и ``query_prefix``;
-* карточки проверяют ``project in user.favorites.all``.
-"""
+"""Вьюхи приложения projects."""
 
 from __future__ import annotations
 
+from http import HTTPStatus
+
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
-from django.urls import reverse_lazy
+from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
+from team_finder.constants import PAGINATION_PAGE_SIZE
+
 from .forms import ProjectForm
-from .mixins import SafePaginationMixin
+from .mixins import IsOwnerOrStaffMixin, SafePaginationMixin
 from .models import Project
+
+PROJECT_ID_KWARG = "project_id"
+
+
+class UserFavoritesPrefetchMixin:
+    """Prefetch избранного для проверки ``project in user.favorites.all``."""
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        if user.is_authenticated:
+            context["user"] = (
+                get_user_model().objects.prefetch_related("favorites").get(pk=user.pk)
+            )
+        return context
+
+
+def _projects_with_owner_and_participants():
+    """Queryset для карточек: автор и участники без лишних запросов."""
+    return (
+        Project.objects.select_related("owner")
+        .prefetch_related("participants")
+        .order_by("-created_at")
+    )
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
-class ProjectListView(SafePaginationMixin, ListView):
-    """Главная страница: проекты от новых к старым, 12 на страницу.
+class ProjectListView(UserFavoritesPrefetchMixin, SafePaginationMixin, ListView):
+    """Лента проектов: новые сверху, 12 на страницу.
 
-    ``ensure_csrf_cookie`` обязателен: сердечко шлёт AJAX, а cookie
-    ``csrftoken`` Django выставляет только там, где есть ``{% csrf_token %}``.
-    На странице списка форм нет — без декоратора JS получал бы 403.
+    ``ensure_csrf_cookie`` нужен для AJAX-кнопки избранного.
     """
 
     model = Project
     template_name = "projects/project_list.html"
-    context_object_name = "projects"
-    paginate_by = 12
+    paginate_by = PAGINATION_PAGE_SIZE
 
     def get_queryset(self):
-        return Project.objects.select_related("owner").order_by("-created_at")
+        return _projects_with_owner_and_participants()
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
-class FavoriteProjectListView(SafePaginationMixin, LoginRequiredMixin, ListView):
-    """Приватная страница избранного текущего пользователя."""
+class FavoriteProjectListView(
+    UserFavoritesPrefetchMixin, SafePaginationMixin, LoginRequiredMixin, ListView
+):
+    """Избранное текущего пользователя."""
 
     template_name = "projects/favorite_projects.html"
     context_object_name = "projects"
-    paginate_by = 12
+    paginate_by = PAGINATION_PAGE_SIZE
 
     def get_queryset(self):
         return (
             self.request.user.favorites.select_related("owner")
+            .prefetch_related("participants")
             .order_by("-created_at")
         )
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
 class ProjectDetailView(DetailView):
-    """Детальная страница проекта.
-
-    В шаблоне ``user`` — текущий пользователь (из контекст-процессора),
-    поэтому контекст вьюхи его не перекрывает. Cookie csrftoken нужен
-    для кнопок «в избранное», «участвовать» и «завершить».
-    """
+    """Страница проекта."""
 
     model = Project
     template_name = "projects/project-details.html"
-    context_object_name = "project"
+    pk_url_kwarg = PROJECT_ID_KWARG
 
     def get_queryset(self):
         return Project.objects.select_related("owner").prefetch_related("participants")
 
 
 class ProjectCreateView(LoginRequiredMixin, CreateView):
+    """Создание проекта. Автор автоматически становится участником."""
+
     model = Project
     form_class = ProjectForm
     template_name = "projects/create-project.html"
@@ -84,7 +101,6 @@ class ProjectCreateView(LoginRequiredMixin, CreateView):
     def form_valid(self, form):
         form.instance.owner = self.request.user
         response = super().form_valid(form)
-        # Автор автоматически становится участником.
         self.object.participants.add(self.request.user)
         return response
 
@@ -94,20 +110,16 @@ class ProjectCreateView(LoginRequiredMixin, CreateView):
         return context
 
     def get_success_url(self):
-        return reverse_lazy("projects:detail", args=[self.object.pk])
-
-
-class IsOwnerOrStaffMixin(UserPassesTestMixin):
-    def test_func(self) -> bool:
-        project = self.get_object()
-        user = self.request.user
-        return user.is_authenticated and (user.is_staff or user.pk == project.owner_id)
+        return reverse("projects:detail", kwargs={PROJECT_ID_KWARG: self.object.pk})
 
 
 class ProjectUpdateView(LoginRequiredMixin, IsOwnerOrStaffMixin, UpdateView):
+    """Редактирование проекта: только автор или администратор."""
+
     model = Project
     form_class = ProjectForm
     template_name = "projects/create-project.html"
+    pk_url_kwarg = PROJECT_ID_KWARG
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -115,73 +127,70 @@ class ProjectUpdateView(LoginRequiredMixin, IsOwnerOrStaffMixin, UpdateView):
         return context
 
     def get_success_url(self):
-        return reverse_lazy("projects:detail", args=[self.object.pk])
+        return reverse("projects:detail", kwargs={PROJECT_ID_KWARG: self.object.pk})
 
 
 @login_required
 @require_POST
-def toggle_favorite_view(request, pk: int):
+def toggle_favorite_view(request, project_id: int):
     """Добавить/убрать проект из избранного текущего пользователя."""
-    project = get_object_or_404(Project, pk=pk)
-    user = request.user
+    project = get_object_or_404(Project, pk=project_id)
+    favorites = request.user.favorites
 
-    if user.favorites.filter(pk=project.pk).exists():
-        user.favorites.remove(project)
-        favorited = False
+    favorited = favorites.filter(pk=project.pk).exists()
+    if favorited:
+        favorites.remove(project)
     else:
-        user.favorites.add(project)
-        favorited = True
+        favorites.add(project)
 
-    return JsonResponse({"status": "ok", "favorited": favorited})
+    return JsonResponse({"status": "ok", "favorited": not favorited})
 
 
 @login_required
 @require_POST
-def toggle_participate_view(request, pk: int):
+def toggle_participate_view(request, project_id: int):
     """Вступить в проект или отказаться от участия."""
-    project = get_object_or_404(Project, pk=pk)
+    project = get_object_or_404(Project, pk=project_id)
     user = request.user
 
     if user.pk == project.owner_id:
         return JsonResponse(
             {"status": "error", "message": "Автор уже участвует в своём проекте."},
-            status=400,
+            status=HTTPStatus.BAD_REQUEST,
         )
 
-    if project.participants.filter(pk=user.pk).exists():
+    if participant := project.participants.filter(pk=user.pk).exists():
         project.participants.remove(user)
-        participant = False
     else:
         if project.status != Project.Status.OPEN:
             return JsonResponse(
                 {"status": "error", "message": "Проект закрыт, набор участников завершён."},
-                status=400,
+                status=HTTPStatus.BAD_REQUEST,
             )
         project.participants.add(user)
-        participant = True
 
-    return JsonResponse({"status": "ok", "participant": participant})
+    return JsonResponse({"status": "ok", "participant": not participant})
 
 
 @login_required
 @require_POST
-def complete_project_view(request, pk: int):
+def complete_project_view(request, project_id: int):
     """Завершить проект: только автор (или администратор), только открытый."""
-    project = get_object_or_404(Project, pk=pk)
+    project = get_object_or_404(Project, pk=project_id)
 
     if not request.user.is_staff and project.owner_id != request.user.pk:
         return JsonResponse(
             {"status": "error", "message": "Недостаточно прав."},
-            status=403,
+            status=HTTPStatus.FORBIDDEN,
         )
 
     if project.status != Project.Status.OPEN:
         return JsonResponse(
             {"status": "error", "message": "Проект уже завершён."},
-            status=400,
+            status=HTTPStatus.BAD_REQUEST,
         )
 
     project.status = Project.Status.CLOSED
     project.save(update_fields=["status"])
 
-    return JsonResponse({"status": "ok", "project_status": "closed"})
+    return JsonResponse({"status": "ok", "project_status": Project.Status.CLOSED})

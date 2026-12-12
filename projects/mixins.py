@@ -1,18 +1,14 @@
-"""Общие миксины для списочных страниц."""
+"""Миксины приложения projects."""
 
 from __future__ import annotations
 
+from django.contrib.auth.mixins import UserPassesTestMixin
 from django.core.paginator import EmptyPage, PageNotAnInteger
 from django.views.generic.list import MultipleObjectMixin
 
 
 class SafePaginationMixin(MultipleObjectMixin):
-    """Не отдавать 404, если номер страницы вне диапазона.
-
-    Стандартный ``ListView`` возвращает 404 при ``?page=999`` или
-    ``?page=abc``. Для пользователя это выглядит как «сайт сломался»,
-    поэтому показываем первую/последнюю страницу.
-    """
+    """Показывать крайнюю страницу вместо 404 при неверном ``?page``."""
 
     def paginate_queryset(self, queryset, page_size):
         paginator = self.get_paginator(
@@ -42,3 +38,12 @@ class SafePaginationMixin(MultipleObjectMixin):
             page.object_list,
             page.has_other_pages(),
         )
+
+
+class IsOwnerOrStaffMixin(UserPassesTestMixin):
+    """Редактирование разрешено автору объекта или администратору."""
+
+    def test_func(self) -> bool:
+        obj = self.get_object()
+        user = self.request.user
+        return user.is_authenticated and (user.is_staff or user.pk == obj.owner_id)

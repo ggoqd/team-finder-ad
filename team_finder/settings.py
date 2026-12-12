@@ -1,8 +1,4 @@
-"""Настройки Django-проекта TeamFinder.
-
-Значения читаются из переменных окружения (файл `.env`).
-Пример всех переменных — в `.env_example`.
-"""
+"""Настройки проекта."""
 
 from pathlib import Path
 
@@ -23,8 +19,7 @@ ALLOWED_HOSTS = config(
 )
 CSRF_TRUSTED_ORIGINS = config("CSRF_TRUSTED_ORIGINS", default="", cast=Csv())
 
-# Номер варианта задания определяет набор HTML-шаблонов.
-TASK_VERSION = config("TASK_VERSION", default="1")
+TEMPLATES_DIR = BASE_DIR / "templates_var1"
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -53,7 +48,7 @@ ROOT_URLCONF = "team_finder.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [BASE_DIR / f"templates_var{TASK_VERSION}"],
+        "DIRS": [TEMPLATES_DIR],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -68,10 +63,7 @@ TEMPLATES = [
 WSGI_APPLICATION = "team_finder.wsgi.application"
 ASGI_APPLICATION = "team_finder.asgi.application"
 
-# --- База данных -----------------------------------------------------------
-# По умолчанию PostgreSQL (требование задания).
-# Для быстрых локальных проверок без Docker можно выставить
-# DATABASE_ENGINE=sqlite3 — тогда используется файл db.sqlite3.
+# DATABASE_ENGINE=sqlite3 — только для локальных проверок.
 if config("DATABASE_ENGINE", default="postgresql") == "sqlite3":
     DATABASES = {
         "default": {

@@ -1,13 +1,4 @@
-"""Вьюхи приложения users.
-
-Особенности, навязанные готовым фронтендом:
-
-* ``header.html`` ведёт на ``/users/edit-profile/`` без id — поддерживаем оба адреса;
-* ``user-details.html`` использует переменную ``user`` для владельца профиля
-  (вьюха перекрывает имя ``user`` из контекст-процессора — проверено, что
-  словарь контекста вьюхи имеет приоритет);
-* ``participants.html`` работает с ``page_obj`` и ``query_prefix``.
-"""
+"""Вьюхи приложения users."""
 
 from __future__ import annotations
 
@@ -21,6 +12,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import DetailView, ListView
 
 from projects.mixins import SafePaginationMixin
+from team_finder.constants import PAGINATION_PAGE_SIZE
 
 from .forms import ChangePasswordForm, LoginForm, ProfileEditForm, RegistrationForm
 from .models import User
@@ -44,7 +36,7 @@ def register_view(request):
         return redirect("projects:list")
 
     form = RegistrationForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
+    if form.is_valid():
         form.save()
         messages.success(request, "Аккаунт создан. Теперь войдите в систему.")
         return redirect("users:login")
@@ -58,7 +50,7 @@ def login_view(request):
         return redirect("projects:list")
 
     form = LoginForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
+    if form.is_valid():
         user = authenticate(
             request,
             username=form.cleaned_data["email"],
@@ -91,12 +83,9 @@ class UserListView(SafePaginationMixin, ListView):
     model = User
     template_name = "users/participants.html"
     context_object_name = "participants"
-    paginate_by = 12
+    paginate_by = PAGINATION_PAGE_SIZE
 
     def get_queryset(self):
-        # Чек-лист сдачи: «Пользователи отсортированы по дате регистрации
-        # (новые сверху)». Сортируем по date_joined, а id — как tie-breaker
-        # для пользователей, созданных в одну секунду.
         queryset = User.objects.all().order_by("-date_joined", "-id")
 
         requested_filter = self.request.GET.get("filter")
@@ -107,20 +96,15 @@ class UserListView(SafePaginationMixin, ListView):
             me = self.request.user
 
             if active_filter == "owners-of-favorite-projects":
-                # Авторы проектов, которые я добавил в избранное.
                 queryset = queryset.filter(owned_projects__interested_users=me)
             elif active_filter == "owners-of-participating-projects":
-                # Авторы проектов, в которых я участвую.
                 queryset = queryset.filter(owned_projects__participants=me)
             elif active_filter == "interested-in-my-projects":
-                # Пользователи, которым нравятся мои проекты.
                 queryset = queryset.filter(favorites__owner=me)
             elif active_filter == "participants-of-my-projects":
-                # Участники моих проектов.
                 queryset = queryset.filter(participated_projects__owner=me)
 
             if active_filter:
-                # Себя показывать не нужно, дубликаты M2M убираем.
                 queryset = queryset.exclude(pk=me.pk).distinct()
 
         self.active_filter = active_filter
@@ -157,6 +141,7 @@ class UserDetailView(DetailView):
     model = User
     template_name = "users/user-details.html"
     context_object_name = "profile_user"
+    pk_url_kwarg = "user_id"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -165,14 +150,9 @@ class UserDetailView(DetailView):
 
 
 @login_required
-def profile_edit_view(request, pk: int | None = None):
-    """Редактирование профиля.
-
-    Доступно по адресам ``/users/edit-profile/`` (ссылка из шапки) и
-    ``/users/<pk>/edit/``. Редактировать можно только свой профиль;
-    администратор может редактировать любой.
-    """
-    target_pk = pk or request.user.pk
+def profile_edit_view(request, user_id: int | None = None):
+    """Редактирование профиля: свой, либо любой для администратора."""
+    target_pk = user_id or request.user.pk
     if target_pk != request.user.pk and not request.user.is_staff:
         raise PermissionDenied("Можно редактировать только свой профиль.")
 
@@ -183,10 +163,10 @@ def profile_edit_view(request, pk: int | None = None):
         instance=profile,
     )
 
-    if request.method == "POST" and form.is_valid():
+    if form.is_valid():
         form.save()
         messages.success(request, "Профиль обновлён.")
-        return redirect("users:detail", pk=profile.pk)
+        return redirect("users:detail", user_id=profile.pk)
 
     return render(request, "users/edit_profile.html", {"form": form, "user": profile})
 
@@ -194,10 +174,10 @@ def profile_edit_view(request, pk: int | None = None):
 @login_required
 def change_password_view(request):
     form = ChangePasswordForm(request.user, request.POST or None)
-    if request.method == "POST" and form.is_valid():
+    if form.is_valid():
         form.save()
         update_session_auth_hash(request, request.user)
         messages.success(request, "Пароль изменён.")
-        return redirect("users:detail", pk=request.user.pk)
+        return redirect("users:detail", user_id=request.user.pk)
 
     return render(request, "users/change_password.html", {"form": form})

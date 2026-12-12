@@ -10,20 +10,11 @@ from .models import Project
 
 
 class ProjectForm(forms.ModelForm):
-    github_url = forms.URLField(
-        label="Ссылка на GitHub",
-        required=False,
-        max_length=200,
-    )
+    """Форма создания и редактирования проекта."""
 
     class Meta:
         model = Project
         fields = ("name", "description", "github_url", "status")
-        labels = {
-            "name": "Название проекта",
-            "description": "Описание проекта",
-            "status": "Статус",
-        }
         widgets = {
             "name": forms.TextInput(attrs={"placeholder": "Например, TeamFinder"}),
             "description": forms.Textarea(
